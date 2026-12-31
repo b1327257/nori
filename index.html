@@ -22,6 +22,7 @@
     * {
       box-sizing: border-box;
       -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
       user-select: none;
       -webkit-user-select: none;
     }
@@ -261,8 +262,11 @@
 
     .item-img {
       width: 100%;
-      height: auto;
+      aspect-ratio: 4 / 3;
       display: block;
+      background-size: contain;
+      background-repeat: no-repeat;
+      background-position: center;
       transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.22s ease;
       pointer-events: none;
       -webkit-user-select: none;
@@ -884,13 +888,18 @@
           btn.style.setProperty('--item-accent', page.color || '#ef622d');
           btn.setAttribute('aria-label', item.name);
 
-          const img = document.createElement('img');
+          const img = document.createElement('div');
           img.className = 'item-img';
-          img.src = item.image;
-          img.alt = item.name;
-          img.loading = 'lazy';
-          img.decoding = 'async';
-          img.draggable = false;
+          img.setAttribute('role', 'img');
+          img.setAttribute('aria-label', item.name);
+          img.style.backgroundImage = `url("${item.image}")`;
+          const probe = new Image();
+          probe.onload = () => {
+            if (probe.naturalWidth && probe.naturalHeight) {
+              img.style.aspectRatio = `${probe.naturalWidth} / ${probe.naturalHeight}`;
+            }
+          };
+          probe.src = item.image;
 
           const lbl = document.createElement('div');
           lbl.className = 'item-label' + (item.name.length >= 10 ? ' xlong-name' : (item.name.length >= 8 ? ' long-name' : ''));
