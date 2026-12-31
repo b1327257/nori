@@ -101,8 +101,8 @@
     .parent-hold-btn {
       position: relative;
       flex: 0 0 auto;
-      width: 36px;
-      height: 36px;
+      width: 38px;
+      height: 38px;
       border-radius: 50%;
       border: 1.5px solid var(--border);
       background: #fff;
@@ -112,17 +112,26 @@
       cursor: pointer;
       overflow: hidden;
       padding: 0;
+      touch-action: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-touch-callout: none;
+    }
+    .parent-hold-btn span {
+      pointer-events: none;
+      -webkit-user-select: none;
+      user-select: none;
     }
     .hold-fill {
       position: absolute;
       inset: 0;
-      background: rgba(239, 98, 45, 0.25);
+      background: rgba(239, 98, 45, 0.35);
       transform: scaleY(0);
       transform-origin: bottom;
       pointer-events: none;
     }
     .parent-hold-btn.holding .hold-fill {
-      transition: transform 1.5s linear;
+      transition: transform 1s linear;
       transform: scaleY(1);
     }
 
@@ -931,24 +940,46 @@
     });
 
     let holdTimer = null;
+    let holdTriggered = false;
+    let isHolding = false;
+    function openParentMenu() {
+      holdTriggered = true;
+      isHolding = false;
+      parentHoldBtn.classList.remove('holding');
+      renderVoiceList();
+      if (typeof parentDialog.showModal === 'function') {
+        if (!parentDialog.open) parentDialog.showModal();
+      } else {
+        parentDialog.setAttribute('open', '');
+      }
+    }
     function startHold(e) {
-      e.preventDefault();
+      if (e.type === 'mousedown' && isHolding) return;
+      if (e.cancelable) e.preventDefault();
+      isHolding = true;
+      holdTriggered = false;
+      parentHoldBtn.classList.remove('holding');
+      void parentHoldBtn.offsetWidth;
       parentHoldBtn.classList.add('holding');
       clearTimeout(holdTimer);
-      holdTimer = setTimeout(() => {
-        parentHoldBtn.classList.remove('holding');
-        renderVoiceList();
-        parentDialog.showModal();
-      }, 1500);
+      holdTimer = setTimeout(openParentMenu, 1000);
     }
-    function cancelHold() {
+    function endHold(showHint) {
+      if (!isHolding) return;
+      isHolding = false;
       clearTimeout(holdTimer);
       parentHoldBtn.classList.remove('holding');
+      if (showHint && !holdTriggered) {
+        showToast('⚙️ 1びょう ながおしで ひらくよ');
+      }
     }
-    parentHoldBtn.addEventListener('pointerdown', startHold);
-    parentHoldBtn.addEventListener('pointerup', cancelHold);
-    parentHoldBtn.addEventListener('pointerleave', cancelHold);
-    parentHoldBtn.addEventListener('pointercancel', cancelHold);
+    parentHoldBtn.addEventListener('touchstart', startHold, { passive: false });
+    parentHoldBtn.addEventListener('touchend', () => endHold(true));
+    parentHoldBtn.addEventListener('touchcancel', () => endHold(false));
+    parentHoldBtn.addEventListener('mousedown', startHold);
+    parentHoldBtn.addEventListener('mouseup', () => endHold(true));
+    parentHoldBtn.addEventListener('mouseleave', () => endHold(false));
+    parentHoldBtn.addEventListener('contextmenu', (e) => e.preventDefault());
     closeParentBtn.addEventListener('click', () => parentDialog.close());
 
     function renderVoiceList() {
