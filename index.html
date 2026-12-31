@@ -45,6 +45,7 @@
     body {
       display: flex;
       flex-direction: column;
+      height: 100vh;
       height: 100dvh;
       overflow: hidden;
     }
@@ -120,6 +121,77 @@
       color: #fff;
     }
     .cat-tab.pending { opacity: 0.55; }
+
+    .big-screen-btn {
+      display: none;
+      flex: 0 0 auto;
+      height: 36px;
+      padding: 0 11px;
+      border-radius: 999px;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 0.8rem;
+      font-weight: 800;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: transform 0.12s ease, background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+    .big-screen-btn:active { transform: scale(0.95); }
+    .big-screen-btn svg {
+      width: 15px;
+      height: 15px;
+      stroke: currentColor;
+      stroke-width: 2;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      fill: none;
+      flex: none;
+    }
+    body.is-fire-tablet .big-screen-btn {
+      display: inline-flex;
+    }
+    body.big-screen .big-screen-btn {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    body.big-screen .app-header {
+      padding: 2px 8px;
+    }
+    body.big-screen .brand-icon {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+    }
+    body.big-screen .brand-icon svg {
+      width: 17px;
+      height: 17px;
+    }
+    body.big-screen .cat-tab {
+      font-size: 0.78rem;
+      padding: 4px 9px;
+    }
+    body.big-screen .big-screen-btn {
+      height: 32px;
+      padding: 0 9px;
+      font-size: 0.76rem;
+    }
+    body.big-screen .parent-hold-btn {
+      width: 32px;
+      height: 32px;
+      font-size: 0.95rem;
+    }
+    body.big-screen .spread {
+      padding: 2px 6px 4px;
+      gap: 6px;
+    }
+    body.big-screen .zukan-page {
+      border-radius: 12px;
+    }
 
     .parent-hold-btn {
       position: relative;
@@ -530,6 +602,10 @@
         </svg>
       </div>
       <nav class="cat-nav" id="catNav" aria-label="カテゴリ"></nav>
+      <button type="button" id="bigScreenBtn" class="big-screen-btn" aria-label="大画面モード" aria-pressed="false">
+        <svg id="bigScreenIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></svg>
+        <span id="bigScreenLabel">大画面</span>
+      </button>
       <button type="button" id="parentHoldBtn" class="parent-hold-btn" aria-label="おうちの人メニュー">
         <div class="hold-fill" id="holdFill"></div>
         <span>⚙️</span>
@@ -712,24 +788,51 @@
       return out;
     }
 
+    let cachedVoices = [];
+    let activeUtterance = null;
+    let lastSpeechCancelAt = 0;
+
+    function refreshVoices() {
+      try {
+        if (window.speechSynthesis && window.speechSynthesis.getVoices) {
+          const list = window.speechSynthesis.getVoices();
+          if (list && list.length) cachedVoices = list;
+        }
+      } catch (_) {}
+    }
+    if (window.speechSynthesis) {
+      refreshVoices();
+      if (typeof window.speechSynthesis.addEventListener === 'function') {
+        window.speechSynthesis.addEventListener('voiceschanged', refreshVoices);
+      } else {
+        window.speechSynthesis.onvoiceschanged = refreshVoices;
+      }
+    }
+
     function playChime() {
       try {
         const AC = window.AudioContext || window.webkitAudioContext;
         if (!AC) return;
         if (!audioCtx) audioCtx = new AC();
-        if (audioCtx.state === 'suspended') audioCtx.resume();
-        const now = audioCtx.currentTime;
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(660, now);
-        osc.frequency.exponentialRampToValueAtTime(990, now + 0.08);
-        gain.gain.setValueAtTime(0.05, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
-        osc.connect(gain);
-        gain.connect(audioCtx.destination);
-        osc.start(now);
-        osc.stop(now + 0.14);
+        const trigger = () => {
+          const now = audioCtx.currentTime;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(660, now);
+          osc.frequency.exponentialRampToValueAtTime(990, now + 0.08);
+          gain.gain.setValueAtTime(0.06, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+          osc.start(now);
+          osc.stop(now + 0.14);
+        };
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume().then(trigger).catch(() => {});
+        } else {
+          trigger();
+        }
       } catch (_) {}
     }
 
@@ -739,8 +842,14 @@
         activeAudio = null;
       }
       if (window.speechSynthesis) {
-        try { window.speechSynthesis.cancel(); } catch (_) {}
+        try {
+          if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+            window.speechSynthesis.cancel();
+            lastSpeechCancelAt = Date.now();
+          }
+        } catch (_) {}
       }
+      activeUtterance = null;
       moraTimers.forEach(clearTimeout);
       moraTimers = [];
       document.querySelectorAll('.item-btn.is-playing').forEach(el => el.classList.remove('is-playing'));
@@ -774,21 +883,44 @@
 
     function speakJapanese(text) {
       return new Promise((resolve) => {
-        if (!window.speechSynthesis) return resolve();
-        try {
-          const u = new SpeechSynthesisUtterance(text);
-          u.lang = 'ja-JP';
-          const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-          const jaVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ja') && /kyoko|o-ren|hattori|google/i.test(v.name))
-            || voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ja'));
-          if (jaVoice) u.voice = jaVoice;
-          u.rate = 0.92;
-          u.pitch = 1.04;
-          u.onend = resolve;
-          u.onerror = resolve;
-          window.speechSynthesis.speak(u);
-        } catch (_) {
-          resolve();
+        if (!window.speechSynthesis || typeof SpeechSynthesisUtterance === 'undefined') return resolve();
+        const doSpeak = () => {
+          try {
+            refreshVoices();
+            const voices = cachedVoices.length
+              ? cachedVoices
+              : (window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : []);
+            const u = new SpeechSynthesisUtterance(text);
+            u.lang = 'ja-JP';
+            const jaVoice = voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ja') && /kyoko|o-ren|hattori|google|mizuki/i.test(v.name))
+              || voices.find(v => v.lang && v.lang.toLowerCase().startsWith('ja'));
+            if (jaVoice) u.voice = jaVoice;
+            u.rate = 0.92;
+            u.pitch = 1.04;
+            let done = false;
+            const finish = () => {
+              if (done) return;
+              done = true;
+              if (activeUtterance === u) activeUtterance = null;
+              resolve();
+            };
+            u.onend = finish;
+            u.onerror = finish;
+            activeUtterance = u;
+            if (window.speechSynthesis.paused) {
+              try { window.speechSynthesis.resume(); } catch (_) {}
+            }
+            window.speechSynthesis.speak(u);
+            setTimeout(finish, 4500);
+          } catch (_) {
+            resolve();
+          }
+        };
+        const sinceCancel = Date.now() - lastSpeechCancelAt;
+        if (sinceCancel < 65) {
+          setTimeout(doSpeak, 65 - sinceCancel);
+        } else {
+          doSpeak();
         }
       });
     }
@@ -1340,6 +1472,83 @@
         renderPages();
       }
     }
+
+    /* Fire Tablet (including Fire HD 10 2019 / KFMAWI & Silk Browser) Big-Screen Mode */
+    const bigScreenBtn = document.getElementById('bigScreenBtn');
+    const bigScreenIcon = document.getElementById('bigScreenIcon');
+    const bigScreenLabel = document.getElementById('bigScreenLabel');
+    const ICON_EXPAND = '<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/>';
+    const ICON_COMPRESS = '<path d="M9 4v4a1 1 0 0 1-1 1H4M20 9h-4a1 1 0 0 1-1-1V4M15 20v-4a1 1 0 0 1 1-1h4M4 15h4a1 1 0 0 1 1 1v4"/>';
+
+    function isFireTablet() {
+      const ua = navigator.userAgent || '';
+      return /Silk\/|Kindle|\bFire\b|\bKF[A-Z0-9]{3,6}\b/i.test(ua);
+    }
+
+    function getFullscreenEl() {
+      return document.fullscreenElement || document.webkitFullscreenElement || null;
+    }
+
+    function syncBigScreenUI(active) {
+      document.body.classList.toggle('big-screen', active);
+      if (bigScreenBtn) {
+        bigScreenBtn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        bigScreenBtn.setAttribute('aria-label', active ? '大画面モードを終了' : '大画面モード');
+      }
+      if (bigScreenLabel) bigScreenLabel.textContent = active ? 'もどす' : '大画面';
+      if (bigScreenIcon) bigScreenIcon.innerHTML = active ? ICON_COMPRESS : ICON_EXPAND;
+    }
+
+    async function toggleBigScreen() {
+      const fsEl = getFullscreenEl();
+      const isActive = !!fsEl || document.body.classList.contains('big-screen');
+      if (isActive) {
+        if (fsEl) {
+          try {
+            if (document.exitFullscreen) await document.exitFullscreen();
+            else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+          } catch (_) {}
+        }
+        syncBigScreenUI(false);
+        return;
+      }
+
+      const root = document.documentElement;
+      let enteredNativeFs = false;
+      try {
+        if (root.requestFullscreen) {
+          try {
+            await root.requestFullscreen({ navigationUI: 'hide' });
+          } catch (_) {
+            await root.requestFullscreen();
+          }
+          enteredNativeFs = true;
+        } else if (root.webkitRequestFullscreen) {
+          root.webkitRequestFullscreen();
+          enteredNativeFs = true;
+        }
+      } catch (_) {}
+
+      syncBigScreenUI(true);
+      if (!enteredNativeFs) {
+        showToast('大画面レイアウトに切り替えました');
+      }
+    }
+
+    if (isFireTablet()) {
+      document.body.classList.add('is-fire-tablet');
+    }
+    if (bigScreenBtn) {
+      bigScreenBtn.addEventListener('click', () => {
+        playChime();
+        toggleBigScreen();
+      });
+    }
+    const onFsChange = () => {
+      syncBigScreenUI(!!getFullscreenEl());
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
 
     (async () => {
       try {
